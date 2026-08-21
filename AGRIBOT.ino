@@ -27,9 +27,11 @@ const char* ROBOT_ID = "agribot-01";
 #define IN3 12
 #define IN4 13
 int currentSpeed = 180;
+String currentMotorState = "stopped"; // stopped | forward | backward | left | right
 
 // ---------------- RELAY (pump) ----------------
 #define RELAY_PIN 19
+bool pumpOn = false;
 
 // ---------------- SENSOR PINS ----------------
 #define SOIL_PIN     34
@@ -46,8 +48,10 @@ HardwareSerial gpsSerial(2); // UART2: RX=16, TX=17
 // ---------------- TIMING ----------------
 unsigned long lastCommandPoll = 0;
 unsigned long lastSensorPost  = 0;
+unsigned long lastStatusPost  = 0;
 const unsigned long COMMAND_POLL_INTERVAL = 2000;   // 2s
 const unsigned long SENSOR_POST_INTERVAL  = 15000;  // 15s
+const unsigned long STATUS_POST_INTERVAL  = 5000;   // 5s heartbeat
 
 // ===================================================================
 // SETUP
@@ -68,6 +72,7 @@ void setup() {
   gpsSerial.begin(9600, SERIAL_8N1, 16, 17);
 
   connectWiFi();
+  postRobotStatus(); // announce online immediately on boot
 }
 
 // ===================================================================
@@ -88,6 +93,11 @@ void loop() {
   if (now - lastSensorPost >= SENSOR_POST_INTERVAL) {
     lastSensorPost = now;
     postSensorData();
+  }
+
+  if (now - lastStatusPost >= STATUS_POST_INTERVAL) {
+    lastStatusPost = now;
+    postRobotStatus();
   }
 }
 
@@ -187,15 +197,17 @@ void pollCommands() {
 }
 
 void executeCommand(String command, int value) {
-  if (command == "forward")        motorForward();
-  else if (command == "backward")  motorBackward();
-  else if (command == "left")      motorLeft();
-  else if (command == "right")     motorRight();
-  else if (command == "stop")      stopMotors();
+  if (command == "forward")        { motorForward();  currentMotorState = "forward"; }
+  else if (command == "backward")  { motorBackward(); currentMotorState = "backward"; }
+  else if (command == "left")      { motorLeft();     currentMotorState = "left"; }
+  else if (command == "right")     { motorRight();    currentMotorState = "right"; }
+  else if (command == "stop")      { stopMotors();    currentMotorState = "stopped"; }
   else if (command == "set_speed") setMotorSpeed(value);
-  else if (command == "pump_on")   digitalWrite(RELAY_PIN, HIGH);
-  else if (command == "pump_off")  digitalWrite(RELAY_PIN, LOW);
+  else if (command == "pump_on")   { digitalWrite(RELAY_PIN, HIGH); pumpOn = true; }
+  else if (command == "pump_off")  { digitalWrite(RELAY_PIN, LOW);  pumpOn = false; }
   // heater/cooler/vent/irrigation/mission commands: add here as you wire them
+
+  postRobotStatus(); // reflect the change immediately instead of waiting for the heartbeat
 }
 
 void markCommandExecuted(long id) {
@@ -210,6 +222,33 @@ void markCommandExecuted(long id) {
   http.addHeader("Content-Type", "application/json");
 
   http.PATCH("{\"executed\":true}");
+  http.end();
+}
+
+// ===================================================================
+// STATUS (robot_status table) — upsert so the row always exists
+// ===================================================================
+void postRobotStatus() {
+  if (WiFi.status() != WL_CONNECTED) return;
+
+  HTTPClient http;
+  http.begin(String(SUPABASE_URL) + "/rest/v1/robot_status?on_conflict=robot_id");
+  http.addHeader("apikey", SUPABASE_ANON_KEY);
+  http.addHeader("Authorization", String("Bearer ") + SUPABASE_ANON_KEY);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("Prefer", "resolution=merge-duplicates,return=minimal");
+
+  String body = "{";
+  body += "\"robot_id\":\"" + String(ROBOT_ID) + "\",";
+  body += "\"online\":true,";
+  body += "\"mode\":\"manual\",";
+  body += "\"pump_status\":" + String(pumpOn ? "true" : "false") + ",";
+  body += "\"motor_state\":\"" + currentMotorState + "\",";
+  body += "\"speed_value\":" + String(currentSpeed);
+  body += "}";
+
+  int httpCode = http.POST(body);
+  Serial.println("postRobotStatus: " + String(httpCode));
   http.end();
 }
 
