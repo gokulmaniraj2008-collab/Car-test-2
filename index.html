@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rover Control</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/supabase-js/2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+  :root {
+    --bg: #14171a;
+    --panel: #1c2024;
+    --line: #2c3238;
+    --amber: #ffb020;
+    --amber-dim: #6b5220;
+    --text: #d8dde2;
+    --text-dim: #7a828a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Courier New', ui-monospace, monospace;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .panel {
+    width: 100%;
+    max-width: 360px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 24px;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+  }
+  .header h1 {
+    font-size: 14px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin: 0;
+    color: var(--text);
+  }
+  .status {
+    font-size: 11px;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-dim);
+  }
+  .dot.ok { background: #4caf6f; }
+  .dot.err { background: #d9534f; }
+
+  .dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 64px);
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .dpad button {
+    background: #22262a;
+    border: 1px solid var(--line);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: background 0.1s, color 0.1s, border-color 0.1s;
+  }
+  .dpad button:hover { border-color: var(--amber-dim); }
+  .dpad button:active,
+  .dpad button.active {
+    background: var(--amber);
+    color: #14171a;
+    border-color: var(--amber);
+  }
+  .dpad button:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
+  }
+  .cell-fwd  { grid-column: 2; grid-row: 1; }
+  .cell-left { grid-column: 1; grid-row: 2; }
+  .cell-stop { grid-column: 2; grid-row: 2; }
+  .cell-right{ grid-column: 3; grid-row: 2; }
+  .cell-back { grid-column: 2; grid-row: 3; }
+
+  .log {
+    font-size: 11px;
+    color: var(--text-dim);
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+    min-height: 16px;
+  }
+  .log .cmd { color: var(--amber); }
+</style>
+</head>
+<body>
+
+<div class="panel">
+  <div class="header">
+    <h1>Rover Control</h1>
+    <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">not configured</span></div>
+  </div>
+
+  <div class="dpad">
+    <button class="cell-fwd"  data-cmd="forward">Fwd</button>
+    <button class="cell-left" data-cmd="left">Left</button>
+    <button class="cell-stop" data-cmd="stop">Stop</button>
+    <button class="cell-right" data-cmd="right">Right</button>
+    <button class="cell-back" data-cmd="backward">Back</button>
+  </div>
+
+  <div class="log" id="log">Set SUPABASE_URL and SUPABASE_ANON_KEY in the script to begin.</div>
+</div>
+
+<script>
+  // ---------- CONFIG: fill these in ----------
+  const SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co";
+  const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_KEY";
+  // --------------------------------------------
+
+  const statusDot = document.getElementById('statusDot');
+  const statusText = document.getElementById('statusText');
+  const log = document.getElementById('log');
+  const buttons = document.querySelectorAll('.dpad button');
+
+  let client = null;
+  const configured = !SUPABASE_URL.includes('YOUR_') && !SUPABASE_ANON_KEY.includes('YOUR_');
+
+  if (configured) {
+    client = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    statusText.textContent = 'ready';
+    statusDot.classList.add('ok');
+    log.textContent = 'Waiting for input.';
+  } else {
+    statusText.textContent = 'not configured';
+  }
+
+  async function sendCommand(cmd) {
+    if (!client) {
+      log.textContent = 'Cannot send: SUPABASE_URL / SUPABASE_ANON_KEY not set.';
+      statusDot.classList.remove('ok');
+      statusDot.classList.add('err');
+      return;
+    }
+
+    buttons.forEach(b => b.classList.toggle('active', b.dataset.cmd === cmd));
+    log.innerHTML = 'Sending: <span class="cmd">' + cmd + '</span>&hellip;';
+
+    const { error } = await client.from('robot_commands').insert({ command: cmd });
+
+    if (error) {
+      log.textContent = 'Error: ' + error.message;
+      statusDot.classList.remove('ok');
+      statusDot.classList.add('err');
+    } else {
+      log.innerHTML = 'Sent: <span class="cmd">' + cmd + '</span>';
+      statusDot.classList.remove('err');
+      statusDot.classList.add('ok');
+    }
+  }
+
+  buttons.forEach(btn => {
+    btn.addEventListener('click', () => sendCommand(btn.dataset.cmd));
+  });
+
+  // Keyboard control: arrow keys + space to stop
+  document.addEventListener('keydown', (e) => {
+    const map = {
+      ArrowUp: 'forward',
+      ArrowDown: 'backward',
+      ArrowLeft: 'left',
+      ArrowRight: 'right',
+      ' ': 'stop'
+    };
+    if (map[e.key]) {
+      e.preventDefault();
+      sendCommand(map[e.key]);
+    }
+  });
+</script>
+
+</body>
+</html>
