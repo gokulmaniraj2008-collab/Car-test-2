@@ -133,8 +133,8 @@
 
 <script>
   // ---------- CONFIG: fill these in ----------
-  const SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co";
-  const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_KEY";
+  const SUPABASE_URL = "https://hvnasippwadzygnaodpp.supabase.co";
+  const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh2bmFzaXBwd2FkenlnbmFvZHBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU5Mjg3NDMsImV4cCI6MjA5MTUwNDc0M30.dcS0J77idvjkwNesRJS7C-LfmhSDlILASMK65AesRaM";
   // --------------------------------------------
 
   const statusDot = document.getElementById('statusDot');
@@ -165,7 +165,13 @@
     buttons.forEach(b => b.classList.toggle('active', b.dataset.cmd === cmd));
     log.innerHTML = 'Sending: <span class="cmd">' + cmd + '</span>&hellip;';
 
-    const { error } = await client.from('robot_commands').insert({ command: cmd });
+    // car_commands is a single fixed row (id=1) that gets updated in place,
+    // not a log table you insert into — matches the anon UPDATE-only RLS
+    // policy actually configured on this table.
+    const { error } = await client
+      .from('car_commands')
+      .update({ direction: cmd })
+      .eq('id', 1);
 
     if (error) {
       log.textContent = 'Error: ' + error.message;
