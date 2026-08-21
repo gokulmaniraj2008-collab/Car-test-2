@@ -3,205 +3,282 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Rover Control</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/supabase-js/2.45.4/dist/umd/supabase.min.js"></script>
+<title>AgriBot Control</title>
 <style>
   :root {
-    --bg: #14171a;
-    --panel: #1c2024;
-    --line: #2c3238;
-    --amber: #ffb020;
-    --amber-dim: #6b5220;
-    --text: #d8dde2;
-    --text-dim: #7a828a;
+    --soil: #4a3728;
+    --leaf: #4f7942;
+    --leaf-dark: #3a5c31;
+    --cream: #f7f4ee;
+    --panel: #ffffff;
+    --border: #e2ddd0;
+    --text: #2c2620;
+    --muted: #8a8072;
+    --warn: #c0392b;
+    --ok: #4f7942;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    min-height: 100vh;
-    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--cream);
     color: var(--text);
-    font-family: 'Courier New', ui-monospace, monospace;
+    padding: 20px;
+  }
+  header {
     display: flex;
     align-items: center;
-    justify-content: center;
-    padding: 24px;
-  }
-  .panel {
-    width: 100%;
-    max-width: 360px;
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    padding: 24px;
-  }
-  .header {
-    display: flex;
     justify-content: space-between;
-    align-items: baseline;
     margin-bottom: 20px;
-    border-bottom: 1px solid var(--line);
-    padding-bottom: 12px;
   }
-  .header h1 {
-    font-size: 14px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+  h1 {
+    font-size: 22px;
     margin: 0;
-    color: var(--text);
+    letter-spacing: -0.02em;
   }
-  .status {
-    font-size: 11px;
-    color: var(--text-dim);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .dot {
-    width: 7px;
-    height: 7px;
+  .status-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
-    background: var(--text-dim);
+    margin-right: 6px;
+    background: var(--muted);
   }
-  .dot.ok { background: #4caf6f; }
-  .dot.err { background: #d9534f; }
-
+  .status-dot.online { background: var(--ok); }
+  .status-dot.offline { background: var(--warn); }
+  #statusText {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .card h2 {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin: 0 0 12px 0;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+  .stat {
+    background: var(--cream);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .stat-label {
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .stat-value {
+    font-size: 20px;
+    font-weight: 600;
+    margin-top: 2px;
+    color: var(--soil);
+  }
   .dpad {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    grid-template-rows: repeat(3, 64px);
+    grid-template-rows: repeat(3, 56px);
     gap: 8px;
-    margin-bottom: 16px;
+    max-width: 220px;
+    margin: 0 auto;
   }
   .dpad button {
-    background: #22262a;
-    border: 1px solid var(--line);
-    color: var(--text);
-    font-family: inherit;
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    border: none;
+    border-radius: 8px;
+    background: var(--leaf);
+    color: white;
+    font-size: 20px;
     cursor: pointer;
-    border-radius: 3px;
-    transition: background 0.1s, color 0.1s, border-color 0.1s;
+    transition: background 0.15s;
   }
-  .dpad button:hover { border-color: var(--amber-dim); }
-  .dpad button:active,
-  .dpad button.active {
-    background: var(--amber);
-    color: #14171a;
-    border-color: var(--amber);
+  .dpad button:active { background: var(--leaf-dark); }
+  .dpad .empty { background: transparent; }
+  .dpad .stop { background: var(--warn); font-size: 13px; }
+  .row-buttons {
+    display: flex;
+    gap: 10px;
+    margin-top: 14px;
   }
-  .dpad button:focus-visible {
-    outline: 2px solid var(--amber);
-    outline-offset: 2px;
+  .btn {
+    flex: 1;
+    padding: 12px;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    color: white;
   }
-  .cell-fwd  { grid-column: 2; grid-row: 1; }
-  .cell-left { grid-column: 1; grid-row: 2; }
-  .cell-stop { grid-column: 2; grid-row: 2; }
-  .cell-right{ grid-column: 3; grid-row: 2; }
-  .cell-back { grid-column: 2; grid-row: 3; }
-
-  .log {
-    font-size: 11px;
-    color: var(--text-dim);
-    border-top: 1px solid var(--line);
-    padding-top: 10px;
-    min-height: 16px;
+  .btn-on { background: var(--leaf); }
+  .btn-off { background: var(--muted); }
+  .speed-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
   }
-  .log .cmd { color: var(--amber); }
+  input[type=range] { flex: 1; }
+  #log {
+    font-size: 12px;
+    color: var(--muted);
+    max-height: 90px;
+    overflow-y: auto;
+    font-family: monospace;
+  }
 </style>
 </head>
 <body>
 
-<div class="panel">
-  <div class="header">
-    <h1>Rover Control</h1>
-    <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">not configured</span></div>
-  </div>
+<header>
+  <h1>🌱 AgriBot</h1>
+  <div><span class="status-dot" id="statusDot"></span><span id="statusText">checking…</span></div>
+</header>
 
+<div class="card">
+  <h2>Latest Readings</h2>
+  <div class="grid">
+    <div class="stat"><div class="stat-label">Soil Moisture</div><div class="stat-value" id="soil">--%</div></div>
+    <div class="stat"><div class="stat-label">Temperature</div><div class="stat-value" id="temp">--°C</div></div>
+    <div class="stat"><div class="stat-label">Humidity</div><div class="stat-value" id="hum">--%</div></div>
+    <div class="stat"><div class="stat-label">Distance</div><div class="stat-value" id="dist">-- cm</div></div>
+    <div class="stat"><div class="stat-label">Battery</div><div class="stat-value" id="batt">--%</div></div>
+    <div class="stat"><div class="stat-label">GPS</div><div class="stat-value" id="gps" style="font-size:14px">--, --</div></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Drive</h2>
   <div class="dpad">
-    <button class="cell-fwd"  data-cmd="forward">Fwd</button>
-    <button class="cell-left" data-cmd="left">Left</button>
-    <button class="cell-stop" data-cmd="stop">Stop</button>
-    <button class="cell-right" data-cmd="right">Right</button>
-    <button class="cell-back" data-cmd="backward">Back</button>
+    <div class="empty"></div>
+    <button onclick="sendCommand('forward')">▲</button>
+    <div class="empty"></div>
+    <button onclick="sendCommand('left')">◀</button>
+    <button class="stop" onclick="sendCommand('stop')">STOP</button>
+    <button onclick="sendCommand('right')">▶</button>
+    <div class="empty"></div>
+    <button onclick="sendCommand('backward')">▼</button>
+    <div class="empty"></div>
   </div>
+  <div class="speed-row">
+    <span style="font-size:13px;color:var(--muted)">Speed</span>
+    <input type="range" id="speedSlider" min="0" max="255" value="180" onchange="setSpeed(this.value)">
+    <span id="speedVal" style="font-size:13px;width:30px">180</span>
+  </div>
+</div>
 
-  <div class="log" id="log">Set SUPABASE_URL and SUPABASE_ANON_KEY in the script to begin.</div>
+<div class="card">
+  <h2>Pump</h2>
+  <div class="row-buttons">
+    <button class="btn btn-on" onclick="sendCommand('pump_on')">Turn On</button>
+    <button class="btn btn-off" onclick="sendCommand('pump_off')">Turn Off</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Activity</h2>
+  <div id="log">Waiting for updates…</div>
 </div>
 
 <script>
-  // ---------- CONFIG: fill these in ----------
   const SUPABASE_URL = "https://hvnasippwadzygnaodpp.supabase.co";
   const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh2bmFzaXBwd2FkenlnbmFvZHBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU5Mjg3NDMsImV4cCI6MjA5MTUwNDc0M30.dcS0J77idvjkwNesRJS7C-LfmhSDlILASMK65AesRaM";
-  // --------------------------------------------
+  const ROBOT_ID = "agribot-01";
 
-  const statusDot = document.getElementById('statusDot');
-  const statusText = document.getElementById('statusText');
-  const log = document.getElementById('log');
-  const buttons = document.querySelectorAll('.dpad button');
+  const headers = {
+    "apikey": SUPABASE_ANON_KEY,
+    "Authorization": "Bearer " + SUPABASE_ANON_KEY,
+    "Content-Type": "application/json"
+  };
 
-  let client = null;
-  const configured = !SUPABASE_URL.includes('YOUR_') && !SUPABASE_ANON_KEY.includes('YOUR_');
-
-  if (configured) {
-    client = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    statusText.textContent = 'ready';
-    statusDot.classList.add('ok');
-    log.textContent = 'Waiting for input.';
-  } else {
-    statusText.textContent = 'not configured';
+  function log(msg) {
+    const el = document.getElementById('log');
+    const time = new Date().toLocaleTimeString();
+    el.innerHTML = `[${time}] ${msg}<br>` + el.innerHTML;
   }
 
-  async function sendCommand(cmd) {
-    if (!client) {
-      log.textContent = 'Cannot send: SUPABASE_URL / SUPABASE_ANON_KEY not set.';
-      statusDot.classList.remove('ok');
-      statusDot.classList.add('err');
-      return;
-    }
-
-    buttons.forEach(b => b.classList.toggle('active', b.dataset.cmd === cmd));
-    log.innerHTML = 'Sending: <span class="cmd">' + cmd + '</span>&hellip;';
-
-    // car_commands is a single fixed row (id=1) that gets updated in place,
-    // not a log table you insert into — matches the anon UPDATE-only RLS
-    // policy actually configured on this table.
-    const { error } = await client
-      .from('car_commands')
-      .update({ direction: cmd })
-      .eq('id', 1);
-
-    if (error) {
-      log.textContent = 'Error: ' + error.message;
-      statusDot.classList.remove('ok');
-      statusDot.classList.add('err');
-    } else {
-      log.innerHTML = 'Sent: <span class="cmd">' + cmd + '</span>';
-      statusDot.classList.remove('err');
-      statusDot.classList.add('ok');
+  async function sendCommand(command, value = null) {
+    try {
+      const body = { robot_id: ROBOT_ID, command, executed: false };
+      if (value !== null) body.value = value;
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/robot_commands`, {
+        method: "POST",
+        headers: { ...headers, "Prefer": "return=minimal" },
+        body: JSON.stringify(body)
+      });
+      if (res.ok) log(`Sent: ${command}${value !== null ? ' (' + value + ')' : ''}`);
+      else log(`Failed to send ${command}`);
+    } catch (e) {
+      log(`Error: ${e.message}`);
     }
   }
 
-  buttons.forEach(btn => {
-    btn.addEventListener('click', () => sendCommand(btn.dataset.cmd));
-  });
+  function setSpeed(val) {
+    document.getElementById('speedVal').textContent = val;
+    sendCommand('set_speed', parseInt(val));
+  }
 
-  // Keyboard control: arrow keys + space to stop
-  document.addEventListener('keydown', (e) => {
-    const map = {
-      ArrowUp: 'forward',
-      ArrowDown: 'backward',
-      ArrowLeft: 'left',
-      ArrowRight: 'right',
-      ' ': 'stop'
-    };
-    if (map[e.key]) {
-      e.preventDefault();
-      sendCommand(map[e.key]);
+  async function fetchLatestSensorData() {
+    try {
+      const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/sensor_data?robot_id=eq.${ROBOT_ID}&order=created_at.desc&limit=1`,
+        { headers }
+      );
+      const data = await res.json();
+      if (data.length === 0) return;
+      const d = data[0];
+      document.getElementById('soil').textContent = (d.soil_moisture ?? '--') + '%';
+      document.getElementById('temp').textContent = (d.temperature ?? '--') + '°C';
+      document.getElementById('hum').textContent = (d.humidity ?? '--') + '%';
+      document.getElementById('dist').textContent = (d.distance_cm ?? '--') + ' cm';
+      document.getElementById('batt').textContent = (d.battery_percent ?? '--') + '%';
+      if (d.latitude && d.longitude) {
+        document.getElementById('gps').textContent = d.latitude.toFixed(4) + ', ' + d.longitude.toFixed(4);
+      }
+    } catch (e) {
+      log('Sensor fetch error: ' + e.message);
     }
-  });
+  }
+
+  async function fetchRobotStatus() {
+    try {
+      const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/robot_status?robot_id=eq.${ROBOT_ID}&limit=1`,
+        { headers }
+      );
+      const data = await res.json();
+      const dot = document.getElementById('statusDot');
+      const text = document.getElementById('statusText');
+      if (data.length && data[0].online) {
+        dot.className = 'status-dot online';
+        text.textContent = 'Online · ' + data[0].mode;
+      } else {
+        dot.className = 'status-dot offline';
+        text.textContent = 'Offline';
+      }
+    } catch (e) {
+      log('Status fetch error: ' + e.message);
+    }
+  }
+
+  function refresh() {
+    fetchLatestSensorData();
+    fetchRobotStatus();
+  }
+
+  refresh();
+  setInterval(refresh, 5000); // poll every 5s
 </script>
 
 </body>
